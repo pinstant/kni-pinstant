@@ -1,0 +1,512 @@
+--- a/common/game.c
++++ b/common/game.c
+@@ -46,6 +46,7 @@
+ 
+ static int *board = NULL;
+ 
++static int first_clear;
+ static int size = 0, mines = 0, flagsLeft = 0, state = 0;
+ 
+ #define FOREACH_SURROUNDING(x, y, a) \
+@@ -61,12 +62,15 @@
+ /* Initialise the board */
+ int
+ gameInit(int lsize, int lmines) {
++    if (lsize < 2 || lsize > 32 || lmines < 1 || lmines >= lsize * lsize) return -1;
++    first_clear = 1;
+     size = lsize;
+     mines = lmines;
+-    flagsLeft = 10;
++    flagsLeft = mines;
+     
+     /* Allocate square board */
+     board = malloc(sizeof(int) * size * size);
++    if (!board) return -1;
+ 
+     /* Initialise clear */
+     for (int i = 0; i < size * size; i++)
+@@ -76,7 +80,8 @@
+     /* Seed the rand(3) pseudorandom number generator with time(2), good
+         enough entropy */
+     #ifndef __KERNEL__
+-    srand(time(NULL));
++    extern unsigned pinstant_game_seed(void);
++    srand(pinstant_game_seed());
+     #endif
+ 
+     int x = 0, y = 0, n = 0;
+@@ -108,6 +113,7 @@
+ void
+ gameDestroy() {
+     free(board);
++    board = NULL;
+ }
+ 
+ const int * 
+@@ -153,10 +159,19 @@
+ /* Cell clearing recursive algorithm */
+ void
+ gameClearCell(int x, int y) {
++    if (!board || state != STATE_GOING || x < 0 || y < 0 || x >= size || y >= size) return;
+     if (CHECK_CLEAR(BOARDXY(x, y)) || CHECK_FLAG(BOARDXY(x, y))) {
+         return;
+     }
+-    else if (CHECK_MINE(BOARDXY(x, y))) {
++    if (first_clear) {
++        first_clear = 0;
++        if (CHECK_MINE(BOARDXY(x, y))) {
++            for (int i = 0; i < size * size; i++) {
++                if (!CHECK_MINE(board[i])) { board[i] |= CELL_MINED; BOARDXY(x,y) &= ~CELL_MINED; break; }
++            }
++        }
++    }
++    if (CHECK_MINE(BOARDXY(x, y))) {
+         state = STATE_LOST;
+     } else {
+         /* Set clear bit */
+@@ -205,6 +220,7 @@
+ /* Toggle flag bit */
+ void
+ gameFlagCell(int x, int y) {
++    if (!board || state != STATE_GOING || x < 0 || y < 0 || x >= size || y >= size) return;
+     if (CHECK_CLEAR(BOARDXY(x, y))) return;
+     BOARDXY(x, y) ^= 1 << CELL_BIT_FLAG;
+     CHECK_FLAG(BOARDXY(x, y)) ? flagsLeft-- : flagsLeft++;
+--- a/main_src/frontends/vk/vk.c
++++ b/main_src/frontends/vk/vk.c
+@@ -27,7 +27,8 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-#include <common/frontconf.h>
++#include "port.h"
++#define TXT_TITLE "ARF Minesweeper"
+ #include "vk.h"
+ #include <common/game.h>
+ 
+@@ -80,7 +81,7 @@
+ 
+ #define FORMAT      VK_FORMAT_B8G8R8A8_SRGB
+ #define COLORSPACE  VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+-#define PRESENTMODE VK_PRESENT_MODE_MAILBOX_KHR
++#define PRESENTMODE VK_PRESENT_MODE_FIFO_KHR
+ 
+ static VkExtent2D swapChainExtent;
+ static VkSurfaceFormatKHR swapChainSurfaceFormat;
+@@ -88,44 +89,16 @@
+ 
+ 
+ /* SHADER THING: uniform struct */
+-typedef struct {
+-    float sSizeX, sSizeY;
+-    uint32_t size;
+-} PushConstantsData;
++typedef struct mines_push PushConstantsData;
+ 
+ PushConstantsData pushConstantsData;
+ 
+ 
+-void
+-updateBoardSSBO() {
+-    memcpy(boardMapped, board, sizeof(int) * size * size);
+-}
+ 
+ static void
+ mouseCallback(GLFWwindow* window, int button, int action, int mods) {
+-    if (action != GLFW_RELEASE) return;
+-
+-    double x, y;
+-    glfwGetCursorPos(window, &x, &y);
+-
+-    int ix = ((int)x - W_MARGIN) /
+-        (CELL_SIZE + CELL_MARGIN);
+-    int iy = ((int)y - HEADER_HEIGHT) /
+-        (CELL_SIZE + CELL_MARGIN);
+-    if (ix < 0 || ix >= size || iy < 0 || iy >= size) return;
+-
+-    printf("mouse %d,%d\n", ix, iy);
+-
+-    switch (button) {
+-        case GLFW_MOUSE_BUTTON_LEFT: {
+-            gameClearCell(ix, iy);
+-            updateBoardSSBO();
+-        } break;
+-        case GLFW_MOUSE_BUTTON_RIGHT: {
+-            gameFlagCell(ix, iy);
+-            updateBoardSSBO();
+-        }
+-    }
++    (void)window; (void)mods;
++    mines_mouse(button, action);
+ }
+ 
+ 
+@@ -366,19 +339,7 @@
+ 
+ size_t
+ readFile(const char *path, char **buff) {
+-    FILE *f = fopen(path, "rb");
+-    if (f == NULL) return -1;
+-    fseek(f, 0, SEEK_END);
+-    long fsize = ftell(f);
+-    fseek(f, 0, SEEK_SET);  /* same as rewind(f); */
+-
+-    *buff = malloc(fsize + 1);
+-    fread(*buff, fsize, 1, f);
+-
+-    fclose(f);
+-    (*buff)[fsize] = '\0';
+-
+-    return fsize;
++    return mines_shader(path, buff);
+ }
+ 
+ 
+@@ -459,11 +420,8 @@
+     board = lboard;
+     size = lsize;
+ 
+-    wWidth = (2 * W_MARGIN) + (size * CELL_SIZE) + ((size - 1) * CELL_MARGIN);
+-    wHeight = HEADER_HEIGHT + W_MARGIN + (size * CELL_SIZE) +
+-        ((size - 1) * CELL_MARGIN);
+-
+-    pushConstantsData = (PushConstantsData){ .sSizeX = wWidth, .sSizeY = wHeight, .size = size };
++    wWidth = 1280; wHeight = 720;
++    pushConstantsData = (PushConstantsData){ .width = wWidth, .height = wHeight, .size = size };
+ 
+     /* Init glfw */
+     glfwInit();
+@@ -482,12 +440,13 @@
+ 
+     /* ==================== GLFW & WINDOW INITIALISED ==================== */
+     
++    mines_stage("Vulkan instance");
+     /* Create vulkan instance */
+     VkApplicationInfo appInfo = { 0 };
+     appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+     appInfo.pApplicationName = TXT_TITLE;
+     appInfo.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
+-    appInfo.pEngineName = "Fuck Engines";
++    appInfo.pEngineName = "arfminesweeper";
+     appInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+     appInfo.apiVersion = VK_API_VERSION_1_0;
+ 
+@@ -504,39 +463,38 @@
+     instanceCreateInfo.ppEnabledExtensionNames = glfwExtensions;
+ 
+ 
+-    if (!checkValidationLayerSupport()) {
+-        printf("Validation layer " VALIDATION_LAYER " unavailable\n");
+-        return 0;
+-    }
+-
+-    instanceCreateInfo.enabledLayerCount = 1;
+-    instanceCreateInfo.ppEnabledLayerNames = (const char* const*)&validationLayer;
++    if (checkValidationLayerSupport()) {
++        instanceCreateInfo.enabledLayerCount = 1;
++        instanceCreateInfo.ppEnabledLayerNames = (const char* const*)&validationLayer;
++    }
+ 
+     VkResult result = vkCreateInstance(&instanceCreateInfo, NULL, &instance);
+     if (result != VK_SUCCESS) {
+         printf("Failed to create VK instance\n");
+-        return 0;
++        return -1;
+     }
+ 
+     /* Create surface */
+     if (glfwCreateWindowSurface(instance, window, NULL, &surface) != VK_SUCCESS) {
+         printf("Failed to create window surface\n");
++        return -1;
+     }
+ 
+     /* Pick physical device */
+     physicalDevice = pickDevice();
+     if (physicalDevice == VK_NULL_HANDLE) {
+-        return 0;
++        return -1;
+     }
+ 
+     if (checkExtensionSupport(physicalDevice) < 0) {
+-        return 0;
++        return -1;
+     }
+ 
+     if (checkSwapChainSupport(physicalDevice) < 0) {
+-        return 0;
+-    }
+-
++        return -1;
++    }
++
++    mines_stage("Vulkan device");
+     /* Create Logical Device */
+     VkPhysicalDeviceFeatures deviceFeatures = { 0 };
+ 
+@@ -548,19 +506,19 @@
+     deviceCreateInfo.enabledExtensionCount = requiredExtCount;
+     deviceCreateInfo.ppEnabledExtensionNames = requiredExtensions;
+ 
+-    deviceCreateInfo.enabledLayerCount = 1;
+-    deviceCreateInfo.ppEnabledLayerNames = (const char* const*)&validationLayer;
++    deviceCreateInfo.enabledLayerCount = 0;
++    deviceCreateInfo.ppEnabledLayerNames = NULL;
+ 
+     int graphicQueueFamilyIdx = findGraphicQueueFamilies(physicalDevice);
+     if (graphicQueueFamilyIdx < 0) {
+         printf("Graphic Queue Family not supported on this device\n");
+-        return 0;
++        return -1;
+     }
+ 
+     int presentationQueueFamilyIdx = findPresentationQueueFamilies(physicalDevice);
+     if (presentationQueueFamilyIdx < 0) {
+         printf("Presentation Queue Family not supported on this device\n");
+-        return 0;
++        return -1;
+     }
+ 
+     VkDeviceQueueCreateInfo* queueCreateInfos = malloc(sizeof(VkDeviceQueueCreateInfo) * 2);
+@@ -588,7 +546,7 @@
+ 
+     if (vkCreateDevice(physicalDevice, &deviceCreateInfo, NULL, &device) != VK_SUCCESS) {
+         printf("Failed to create logical device\n");
+-        return 0;
++        return -1;
+     }
+ 
+     free(queueCreateInfos);
+@@ -599,6 +557,7 @@
+     VkQueue presentQueue;
+     vkGetDeviceQueue(device, presentationQueueFamilyIdx, 0, &presentQueue);
+ 
++    mines_stage("Swapchain");
+     /* Create swap chain */
+     VkSurfaceCapabilitiesKHR capabilities;
+     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &capabilities);
+@@ -638,7 +597,7 @@
+ 
+     if (vkCreateSwapchainKHR(device, &swapChainCreateInfo, NULL, &swapChain) != VK_SUCCESS) {
+         printf("Failed to create swap chain\n");
+-        return 0;
++        return -1;
+     }
+ 
+     /* Get swap chain images */
+@@ -668,7 +627,7 @@
+ 
+         if (vkCreateImageView(device, &imageViewCreateInfo, NULL, &swapChainImageViews[i]) != VK_SUCCESS) {
+             printf("Failed to create image views\n");
+-            return 0;
++            return -1;
+         }
+     }
+ 
+@@ -681,13 +640,13 @@
+     size_t vertShaderCodeSize = readFile("../assets/msboard4vs.spv", &vertShaderCode);
+     if (vertShaderCodeSize < 0) {
+         printf("Error reading vertex shader\n");
+-        return 0;
++        return -1;
+     }
+     
+     size_t fragShaderCodeSize = readFile("../assets/msboard4fs.spv", &fragShaderCode);
+     if (fragShaderCodeSize < 0) {
+         printf("Error reading frag shader\n");
+-        return 0;
++        return -1;
+     }
+     
+     VkShaderModule vertShaderModule = createShaderModule(vertShaderCode, vertShaderCodeSize);
+@@ -784,7 +743,7 @@
+ 
+     if (vkCreateDescriptorSetLayout(device, &layoutInfo, NULL, &descriptorSetLayout) != VK_SUCCESS) {
+         printf("Failed to create descriptor set layout\n");
+-        return 0;
++        return -1;
+     }
+ 
+     VkPipelineLayoutCreateInfo pipelineLayoutInfo = { 0 };
+@@ -796,7 +755,7 @@
+ 
+     if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, NULL, &pipelineLayout) != VK_SUCCESS) {
+         printf("Failed to create pipeline layout\n");
+-        return 0;
++        return -1;
+     }
+ 
+ 
+@@ -839,10 +798,11 @@
+ 
+     if (vkCreateRenderPass(device, &renderPassInfo, NULL, &renderPass) != VK_SUCCESS) {
+         printf("failed to create render pass\n");
+-        return 0;
+-    }
+-
+-
++        return -1;
++    }
++
++
++    mines_stage("Shader pipeline");
+     /* Create pipeline finally */
+     VkGraphicsPipelineCreateInfo pipelineInfo = { 0 };
+     pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+@@ -861,7 +821,7 @@
+ 
+     if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &graphicsPipeline) != VK_SUCCESS) {
+         printf("Failed to create graphics pipeline\n");
+-        return 0;
++        return -1;
+     }
+ 
+ 
+@@ -891,7 +851,7 @@
+ 
+         if (vkCreateFramebuffer(device, &framebufferInfo, NULL, &swapChainFramebuffers[i]) != VK_SUCCESS) {
+             printf("Failed to create framebuffer\n");
+-            return 0;
++            return -1;
+         }
+     }
+ 
+@@ -902,7 +862,7 @@
+ 
+     if (vkCreateCommandPool(device, &commanPoolInfo, NULL, &commandPool) != VK_SUCCESS) {
+         printf("Failed to create command pool\n");
+-        return 0;
++        return -1;
+     }
+ 
+     VkCommandBufferAllocateInfo allocInfo = { 0 };
+@@ -913,7 +873,7 @@
+ 
+     if (vkAllocateCommandBuffers(device, &allocInfo, &commandBuffer) != VK_SUCCESS) {
+         printf("Failed to allocate command buffers\n");
+-        return 0;
++        return -1;
+     }
+ 
+     /* ==================== SYNC OBJECTS ==================== */
+@@ -929,7 +889,7 @@
+         vkCreateSemaphore(device, &semaphoreInfo, NULL, &renderFinishedSemaphore) != VK_SUCCESS ||
+         vkCreateFence(device, &fenceInfo, NULL, &inFlightFence) != VK_SUCCESS) {
+         printf("Failed to create semaphores\n");
+-        return 0;
++        return -1;
+     }
+    
+     /* ==================== BOARD SSBO ==================== */
+@@ -938,11 +898,11 @@
+     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+     bufferInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+-    bufferInfo.size = sizeof(int) * size * size;
++    bufferInfo.size = sizeof(int) * (1024 + 128);
+ 
+     if (vkCreateBuffer(device, &bufferInfo, NULL, &boardSSBO) != VK_SUCCESS) {
+         printf("Failed to create vertex buffer\n");
+-        return 0;
++        return -1;
+     }
+ 
+     VkMemoryRequirements memRequirements;
+@@ -955,12 +915,12 @@
+ 
+     if (vkAllocateMemory(device, &ssboAllocInfo, NULL, &ssboMemory) != VK_SUCCESS) {
+         printf("Failed to allocate board SSBO memory\n");
+-        return 0;
++        return -1;
+     }
+ 
+     vkBindBufferMemory(device, boardSSBO, ssboMemory, 0);
+ 
+-    vkMapMemory(device, ssboMemory, 0, sizeof(int) * size * size, 0, &boardMapped);
++    vkMapMemory(device, ssboMemory, 0, sizeof(int) * (1024 + 128), 0, &boardMapped);
+ 
+ 
+     /* ==================== DESCRIPTOR POOL + SETS ==================== */
+@@ -977,7 +937,7 @@
+ 
+     if (vkCreateDescriptorPool(device, &descriptorPoolInfo, NULL, &descriptorPool) != VK_SUCCESS) {
+         printf("Failed to create descriptor pool\n");
+-        return 0;
++        return -1;
+     }
+ 
+ 
+@@ -989,13 +949,13 @@
+ 
+     if (vkAllocateDescriptorSets(device, &descriptorSetAllocInfo, &descriptorSet) != VK_SUCCESS) {
+         printf("Failed to allocate descriptor sets\n");
+-        return 0;
++        return -1;
+     }
+ 
+     VkDescriptorBufferInfo descriptorBufferInfo = { 0 };
+     descriptorBufferInfo.buffer = boardSSBO;
+     descriptorBufferInfo.offset = 0;
+-    descriptorBufferInfo.range = sizeof(int) * size * size;
++    descriptorBufferInfo.range = sizeof(int) * (1024 + 128);
+ 
+     VkWriteDescriptorSet descriptorWrite = { 0 };
+     descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+@@ -1009,20 +969,23 @@
+     vkUpdateDescriptorSets(device, 1, &descriptorWrite, 0, NULL);
+ 
+ 
++    mines_stage("Ready");
+     /* ==================== MAIN LOOP ==================== */
+ 
+     while (!glfwWindowShouldClose(window)) {
+         glfwPollEvents();
+         
+-        vkWaitForFences(device, 1, &inFlightFence, VK_TRUE, UINT64_MAX);
++        if (glfwWindowShouldClose(window)) break;
++        if (vkWaitForFences(device, 1, &inFlightFence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) return -1;
++        mines_before_frame(&pushConstantsData, boardMapped);
+         vkResetFences(device, 1, &inFlightFence);
+ 
+         uint32_t imageIndex;
+-        vkAcquireNextImageKHR(device, swapChain, UINT64_MAX, imageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex);
++        if (vkAcquireNextImageKHR(device, swapChain, UINT64_MAX, imageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex) != VK_SUCCESS) return -1;
+         vkResetCommandBuffer(commandBuffer, 0); /* make sure its able to be recorded */
+         if (recordCommandBuffer(commandBuffer, imageIndex) < 0) {
+             printf("Failed to record command buffer\n");
+-            return 0;
++            return -1;
+         }
+ 
+         VkPipelineStageFlags waitStages[] = { VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT };
+@@ -1038,7 +1001,7 @@
+ 
+         if (vkQueueSubmit(graphicsQueue, 1, &submitInfo, inFlightFence) != VK_SUCCESS) {
+             printf("Failed to submit draw command buffer\n");
+-            return 0;
++            return -1;
+         }
+ 
+         VkPresentInfoKHR presentInfo = { 0 };
+@@ -1049,10 +1012,12 @@
+         presentInfo.pSwapchains = &swapChain;
+         presentInfo.pImageIndices = &imageIndex;
+ 
+-        vkQueuePresentKHR(presentQueue, &presentInfo);
++        if (vkQueuePresentKHR(presentQueue, &presentInfo) != VK_SUCCESS) return -1;
++        mines_after_frame();
+     }
+ 
+     vkDeviceWaitIdle(device);
++    return 0;
+ }
+ 
+ 
+@@ -1068,6 +1033,8 @@
+         vkDestroyFramebuffer(device, swapChainFramebuffers[i], NULL);
+     }
+ 
++    free(swapChainFramebuffers);
++    free(validationLayer);
+     vkDestroyPipeline(device, graphicsPipeline, NULL);
+     vkDestroyPipelineLayout(device, pipelineLayout, NULL);
+     vkDestroyRenderPass(device, renderPass, NULL);

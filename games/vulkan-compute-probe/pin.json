@@ -1,0 +1,50 @@
+{
+  "sdk": "1.0.0",
+  "sdk_min": "1.0.0-rc16",
+  "manifest": {
+    "id": "org.pinstant.vulkan-compute-probe",
+    "title": "Vulkan Compute Diagnostic",
+    "version": 4,
+    "version_name": "0.2.1-rc16",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "type": "game",
+    "category": "Simulation",
+    "description": "Private native Vulkan compute diagnostic: shared-memory reductions, buffer atomics, graphics/compute ordering and CPU readback.",
+    "license": "MIT",
+    "suspend": "none",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pinvulkan"
+    ],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-misleading-indentation"
+    ],
+    "stack_size": 1048576,
+    "licenses": [
+      "LICENSE"
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+--- a/src/broadcom/vulkan/v3dv_queue.c
++++ b/src/broadcom/vulkan/v3dv_queue.c
+@@ -1061,6 +1061,7 @@
+    struct v3dv_device *device = queue->device;
+    VkResult result = VK_SUCCESS;
+    int64_t last_fence = 0;
++   struct v3dv_barrier_state pending_barrier = queue->pending_barrier;
+    struct pinstant_vk_sync_payload **signals = submit->pinstant_signals;
+    uint32_t retained = submit->signal_count;
+    assert(!retained || signals);
+@@ -1070,6 +1071,7 @@
+    for (uint32_t i = 0; i < submit->command_buffer_count; i++) {
+       struct v3dv_cmd_buffer *cmd = container_of(submit->command_buffers[i], struct v3dv_cmd_buffer, vk);
+       list_for_each_entry(struct v3dv_job, job, &cmd->jobs, list_link) {
++         queue_apply_barrier_state(job, &pending_barrier);
+          if (job->suspending || job->resuming || job->perf) {
+             result = VK_ERROR_FEATURE_NOT_PRESENT; goto done;
+          }
+@@ -1104,6 +1106,8 @@
+                .bo_handle_count = job->bo_count,
+                .flags = job->tmu_dirty_rcl ? PIN_V3D_SUBMIT_CL_FLUSH_CACHE : 0,
+             };
++            if (pinstant_v3d_bin_overlap() && !job->needs_bcl_sync)
++               cl.flags |= PIN_V3D_SUBMIT_CL_BIN_INDEPENDENT;
+             fence = pinstant_v3d_submit_cl_tagged(&cl,job->is_transfer);
+          } else if (job->type == V3DV_JOB_TYPE_GPU_TFU) {
+             struct pin_v3d_submit_tfu tfu = {
+@@ -1124,10 +1128,12 @@
+          free(handles);
+          if (result) goto done;
+       }
++      v3dv_merge_barrier_state(&pending_barrier, &cmd->state.barrier);
+    }
+    /* The OS FIFO preserves CL/CSD/cache order. Keep command buffers and
+     * their BOs retained until the final fence, then signal Vulkan payloads. */
+    if (last_fence && pinstant_v3d_wait_batch(last_fence, UINT64_MAX)) { result = VK_ERROR_DEVICE_LOST; goto done; }
++   queue->pending_barrier = pending_barrier;
+    for (uint32_t i = 0; i < retained; i++) {
+       result = pinstant_vk_sync_payload_signal(signals[i]);
+       if (result) break;

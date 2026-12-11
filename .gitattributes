@@ -1,0 +1,11 @@
+graphics/mesa-patches/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof
+games/*/*.patch text eol=lf whitespace=-blank-at-eol
+graphics/toolchains/*.ini text eol=lf
+
+# Preserve the pinned upstream reference and original font notice verbatim.
+vendor/willems-shadowmapping/* text eol=lf whitespace=-blank-at-eol,-blank-at-eof
+games/vulkan-courtyard/FONT-LICENSE text eol=lf whitespace=-blank-at-eol
+reports/*.log.txt text eol=lf whitespace=-blank-at-eol,-blank-at-eof
+
+# Stable hashed inputs on Windows.
+graphics/mesa-native/pinstant_vk_sync.[ch] text eol=lf

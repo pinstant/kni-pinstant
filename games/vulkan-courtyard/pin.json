@@ -1,0 +1,53 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.game.vulkan-courtyard",
+    "title": "Vulkan Courtyard",
+    "version": 2,
+    "version_name": "0.2.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant / Sascha Willems sample adaptation"
+    },
+    "type": "game",
+    "category": "Simulation",
+    "description": "Explore a native Vulkan courtyard with textured stone, polished metal, depth-tested geometry and dynamic shadow mapping. Arrows or left stick orbit; W/S or right stick zoom; Space/A auto orbit; X toggles shadows; Y moves the light; Esc/Back exits.",
+    "license": "MIT",
+    "suspend": "none",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pinvulkan"
+    ],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-misleading-indentation",
+      "-Wno-missing-braces",
+      "-Wno-parentheses"
+    ],
+    "stack_size": 1048576,
+    "licenses": [
+      "LICENSE",
+      "NOTICE",
+      "FONT-LICENSE"
+    ]
+  }
+}

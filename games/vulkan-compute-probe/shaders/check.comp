@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT. Direct dispatch, shared memory and SSBO atomics.
+#version 450
+layout(local_size_x=64) in;
+layout(std430,binding=0) buffer Data {uint words[];} data;
+layout(push_constant) uniform Params {uint count;uint seed;uint phase;uint unused;} p;
+shared uint lanes[64];
+void main(){
+    uint group=(gl_WorkGroupID.z*gl_NumWorkGroups.y+gl_WorkGroupID.y)*gl_NumWorkGroups.x+gl_WorkGroupID.x;
+    uint groups=gl_NumWorkGroups.x*gl_NumWorkGroups.y*gl_NumWorkGroups.z;
+    uint id=group*64+gl_LocalInvocationIndex,lane=gl_LocalInvocationIndex;
+    uint salt=gl_NumWorkGroups.x*101+gl_NumWorkGroups.y*17+gl_NumWorkGroups.z*7;
+    if(id==0 && p.phase==0){data.words[p.unused]=gl_NumWorkGroups.x;data.words[p.unused+1]=gl_NumWorkGroups.y;data.words[p.unused+2]=gl_NumWorkGroups.z;}
+    uint value=0;
+    if(id<p.count){
+        value=p.phase==0?((id*1664525u+p.seed)^0xa5a55a5au^salt):data.words[id]*3u+7u+salt;
+        data.words[id]=value;
+        atomicAdd(data.words[p.count+groups],1u);
+    }
+    lanes[lane]=value;
+    barrier();
+    for(uint stride=32;stride>0;stride>>=1){
+        if(lane<stride)lanes[lane]+=lanes[lane+stride];
+        barrier();
+    }
+    if(lane==0)data.words[p.count+group]=lanes[0];
+}

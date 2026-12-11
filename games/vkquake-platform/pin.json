@@ -1,0 +1,50 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.vkquake-platform",
+    "title": "vkQuake Renderer Bring-up",
+    "version": 1,
+    "version_name": "0.1.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant / vkQuake contributors"
+    },
+    "type": "game",
+    "category": "Simulation",
+    "description": "Private vkQuake renderer/platform diagnostic. Runs the pinned upstream water shader and checks native swapchain screenshot access and depth/stencil. This is not the complete game.",
+    "license": "GPL-2.0-or-later",
+    "suspend": "none",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pinvulkan"
+    ],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-missing-braces"
+    ],
+    "stack_size": 1048576,
+    "licenses": [
+      "LICENSE.txt",
+      "NOTICE"
+    ]
+  }
+}

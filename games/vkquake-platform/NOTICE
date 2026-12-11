@@ -1,0 +1,15 @@
+vkQuake renderer/platform bring-up
+
+The water-warp shader is compiled unchanged from Novum/vkQuake commit
+c7ed7272dd230175383b8870f9a6ef856febd903, under GPL-2.0-or-later.
+Copyright notices and GPL license remain in the pinned upstream source.
+The Pinstant bring-up code is also GPL-2.0-or-later.
+
+Source: vendor/vkquake, games/vkquake-platform, tools/build_vkquake_probe.py,
+graphics/mesa-patches and the SDK adapters in the companion source repository:
+<forgejo>/madninjaskillz/kni-pinstant
+Upstream: https://github.com/Novum/vkQuake
+
+The checker texture is original test data. No Quake game assets are included.
+This package is a renderer diagnostic, not the complete vkQuake engine.
+Mesa/Khronos notices are included by the optional pinvulkan SDK build.

@@ -1,0 +1,7 @@
+ARF Minesweeper: Copyright (C) 2023 arf20 (Ángel Ruiz Fernandez).
+Pinstant port and completed Vulkan frontend: Copyright (C) 2026 Pinstant contributors.
+Upstream b6eca4ba58f89fc1ce0fcddf515e13b2ae9f3d23: https://github.com/arf20/arfminesweeper
+Combined game is GPL-3.0-or-later. common/game.c and game.h retain LGPL-3.0 notices.
+Full corresponding source: this directory, upstream.patch, tools/build_mines_vulkan.py,
+vendor/arfminesweeper and the Pinstant SDK/driver sources in this repository.
+See COPYING and COPYING.LESSER. Vulkan driver notices are packaged by the SDK.

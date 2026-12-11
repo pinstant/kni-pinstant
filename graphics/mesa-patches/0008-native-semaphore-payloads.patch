@@ -1,0 +1,114 @@
+--- a/src/vulkan/runtime/vk_queue.h
++++ b/src/vulkan/runtime/vk_queue.h
+@@ -270,7 +270,17 @@
+ #define vk_foreach_queue_safe(queue, device) \
+    list_for_each_entry_safe(struct vk_queue, queue, &(device)->queues, link)
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++struct pinstant_vk_sync_payload;
++VkResult pinstant_vk_submit_prepare(struct vk_queue *, struct vk_queue_submit *);
++void pinstant_vk_submit_finish(struct vk_queue_submit *);
++void pinstant_vk_queue_lost(struct vk_queue *);
++#endif
++
+ struct vk_queue_submit {
++#if defined(PINSTANT_NATIVE_V3D)
++   struct pinstant_vk_sync_payload **pinstant_signals;
++#endif
+    struct list_head link;
+ 
+    uint32_t wait_count;
+--- a/src/vulkan/runtime/vk_queue.c
++++ b/src/vulkan/runtime/vk_queue.c
+@@ -123,6 +123,9 @@
+    if (queue->_lost.lost)
+       return VK_ERROR_DEVICE_LOST;
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++   pinstant_vk_queue_lost(queue);
++#endif
+    queue->_lost.lost = true;
+    queue->_lost.error_file = file;
+    queue->_lost.error_line = line;
+@@ -232,6 +235,9 @@
+ vk_queue_submit_cleanup(struct vk_queue *queue,
+                         struct vk_queue_submit *submit)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   pinstant_vk_submit_finish(submit);
++#endif
+    for (uint32_t i = 0; i < submit->wait_count; i++) {
+       if (submit->_wait_temps[i] != NULL)
+          vk_sync_destroy(queue->base.device, submit->_wait_temps[i]);
+@@ -1181,6 +1187,11 @@
+       if (unlikely(result != VK_SUCCESS))
+          goto fail;
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++      result = pinstant_vk_submit_prepare(queue, submit);
++      if (unlikely(result != VK_SUCCESS))
++         goto fail;
++#endif
+       vk_queue_push_submit(queue, submit);
+ 
+       return VK_SUCCESS;
+@@ -1249,6 +1260,13 @@
+       return vk_device_flush(queue->base.device);
+ 
+    case VK_QUEUE_SUBMIT_MODE_THREADED:
++#if defined(PINSTANT_NATIVE_V3D)
++      result = pinstant_vk_submit_prepare(queue, submit);
++      if (unlikely(result != VK_SUCCESS)) {
++         vk_queue_submit_destroy(queue, submit);
++         return result;
++      }
++#endif
+       vk_queue_push_submit(queue, submit);
+       return VK_SUCCESS;
+ 
+--- a/src/broadcom/vulkan/v3dv_queue.c
++++ b/src/broadcom/vulkan/v3dv_queue.c
+@@ -1060,16 +1060,9 @@
+    struct v3dv_queue *queue = container_of(vk_queue, struct v3dv_queue, vk);
+    struct v3dv_device *device = queue->device;
+    VkResult result = VK_SUCCESS;
+-   struct pinstant_vk_sync_payload **signals = calloc(submit->signal_count, sizeof(*signals));
+-   if (submit->signal_count && !signals) return VK_ERROR_OUT_OF_HOST_MEMORY;
+-   uint32_t retained = 0;
+-   for (; retained < submit->signal_count; retained++) {
+-      if (submit->signals[retained].sync->type != &device->pdevice->native_sync_type->vk) {
+-         result = VK_ERROR_FEATURE_NOT_PRESENT; goto done;
+-      }
+-      result = pinstant_vk_sync_capture(submit->signals[retained].sync, &signals[retained]);
+-      if (result) goto done;
+-   }
++   struct pinstant_vk_sync_payload **signals = submit->pinstant_signals;
++   uint32_t retained = submit->signal_count;
++   assert(!retained || signals);
+    result = vk_sync_wait_many(&device->vk, submit->wait_count, submit->waits,
+                              VK_SYNC_WAIT_COMPLETE, UINT64_MAX);
+    if (result) goto done;
+@@ -1127,8 +1120,6 @@
+    }
+  done:
+    if (result) pinstant_vk_sync_domain_lost(device->native_sync_domain);
+-   for (uint32_t i = 0; i < retained; i++) pinstant_vk_sync_payload_release(signals[i]);
+-   free(signals);
+    return result;
+ #else
+    MESA_TRACE_FUNC();
+--- a/src/vulkan/runtime/vk_queue.c
++++ b/src/vulkan/runtime/vk_queue.c
+@@ -861,6 +861,12 @@
+ 
+    thrd_join(queue->submit.thread, NULL);
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++   /* A lost worker exits with accepted batches still on the list. The
++    * vk_queue_finish loop below releases their captured payloads. */
++   assert(list_is_empty(&queue->submit.submits) || vk_device_is_lost_no_report(queue->base.device));
++#else
+    assert(list_is_empty(&queue->submit.submits));
++#endif
+    queue->submit.mode = VK_QUEUE_SUBMIT_MODE_IMMEDIATE;
+ }

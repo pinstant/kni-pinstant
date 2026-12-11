@@ -1,0 +1,18 @@
+Vulkan Courtyard
+Copyright (c) 2026 Pinstant contributors. MIT license.
+
+The two-pass shadow renderer and projective PCF shaders are adapted from
+Sascha Willems' Vulkan shadowmapping example, copyright (c) 2016-2025 Sascha Willems,
+under the MIT license. Pinned upstream:
+https://github.com/SaschaWillems/Vulkan/tree/4415c09b08f3042d12c018944cc6641e1cca07d3
+An unmodified reference subset, original license, file hashes and source pin
+are retained in vendor/willems-shadowmapping in the companion source repository.
+
+The courtyard meshes and surface textures are original procedural assets.
+No upstream model or texture assets are redistributed.
+The HUD uses rasterized DejaVu Sans; see FONT-LICENSE.
+The SDK's Mesa/Khronos notices are packaged separately by the SDK build.
+
+Source: this directory, tools/build_courtyard.py, tools/check_courtyard.py,
+the pinned reference subset, graphics/mesa-patches, and the SDK/runtime adapters
+in <forgejo>/madninjaskillz/kni-pinstant

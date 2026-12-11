@@ -1,0 +1,37 @@
+--- a/src/broadcom/vulkan/v3dv_queue.c
++++ b/src/broadcom/vulkan/v3dv_queue.c
+@@ -1060,6 +1060,7 @@
+    struct v3dv_queue *queue = container_of(vk_queue, struct v3dv_queue, vk);
+    struct v3dv_device *device = queue->device;
+    VkResult result = VK_SUCCESS;
++   int64_t last_fence = 0;
+    struct pinstant_vk_sync_payload **signals = submit->pinstant_signals;
+    uint32_t retained = submit->signal_count;
+    assert(!retained || signals);
+@@ -1073,6 +1074,9 @@
+             result = VK_ERROR_FEATURE_NOT_PRESENT; goto done;
+          }
+          if (job->type == V3DV_JOB_TYPE_CPU_CSD_INDIRECT) {
++            /* The CPU reads indirect arguments produced by earlier GPU jobs. */
++            if (last_fence && pinstant_v3d_wait_batch(last_fence, UINT64_MAX)) { result = VK_ERROR_DEVICE_LOST; goto done; }
++            last_fence = 0;
+             job_add_device_address_bos(job->cpu.csd_indirect.csd_job, queue);
+             result = pinstant_vk_dispatch_indirect(queue, job);
+             if (result) goto done;
+@@ -1115,11 +1119,15 @@
+             memcpy(csd.coef,job->csd.submit.coef,sizeof(csd.coef));
+             fence = pinstant_v3d_submit_csd(&csd);
+          }
+-         if (fence <= 0 || pinstant_v3d_wait(fence, UINT64_MAX)) result = VK_ERROR_DEVICE_LOST;
++         if (fence <= 0) result = VK_ERROR_DEVICE_LOST;
++         else last_fence = fence;
+          free(handles);
+          if (result) goto done;
+       }
+    }
++   /* The OS FIFO preserves CL/CSD/cache order. Keep command buffers and
++    * their BOs retained until the final fence, then signal Vulkan payloads. */
++   if (last_fence && pinstant_v3d_wait_batch(last_fence, UINT64_MAX)) { result = VK_ERROR_DEVICE_LOST; goto done; }
+    for (uint32_t i = 0; i < retained; i++) {
+       result = pinstant_vk_sync_payload_signal(signals[i]);
+       if (result) break;

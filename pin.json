@@ -1,0 +1,25 @@
+{
+  "sdk_min": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.csharp-bootstrap",
+    "title": "CSharp Runtime Bootstrap",
+    "version": 1,
+    "version_name": "0.0.1-probe",
+    "creator": {"id":"madninja","name":"mad ninja"},
+    "category":"Tools",
+    "type":"app",
+    "age_rating":{"system":"PEGI","value":3},
+    "description":"Private C# bootstrap diagnostic. Tests native ARM64 code and SDK calls. No garbage collector or exception support; not a KNI runtime. B / Esc exits.",
+    "license":"MIT",
+    "media":{"icon":"media/icon.png","hero":"media/hero.png","logo":"media/logo.png","card":"media/card.png","cover":"media/cover.png"}
+  },
+  "build": {
+    "sources":["src/bridge.c","src/bootstrap-barrier.S","graphics/pinstant/capabilities.c"],
+    "libs":["pinui","pinv3d"],
+    "cflags":["-Wall","-Wextra"],
+    "ldflags":["build/managed.o"],
+    "stack_size":1048576,
+    "data":[],
+    "licenses":["LICENSE","licenses/bflat-binary-MIT.txt","licenses/bflat-THIRD-PARTY-NOTICES.txt","pinstant-sdk/games/fonts/OFL.txt"]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/SaschaWillems/Vulkan",
+  "commit": "4415c09b08f3042d12c018944cc6641e1cca07d3",
+  "files": {
+    "LICENSE.md": "d8db1712b2a1383b27cebeab2ddb8840a6e31ea820b0d56552a0f1c65f920983",
+    "examples/shadowmapping/shadowmapping.cpp": "ba004ac6ec9d68f9386142bae1c5bfdfa67b0eee27b1287398a72ee2ea80646d",
+    "shaders/glsl/shadowmapping/scene.vert": "be8193aa1a8ecc74627a6abbae8d742bf24134a1758cf8409ac8e59b830e55c9",
+    "shaders/glsl/shadowmapping/scene.frag": "5a4b10acf8bd977e46d45c4c82aff9d3f921069b481579d665135da24948b9dd",
+    "shaders/glsl/shadowmapping/offscreen.vert": "5bafe549f0acb789f6aa9dad571534f651480fea6495e19863577e21bf16f684",
+    "shaders/glsl/shadowmapping/offscreen.frag": "82069f0adc73bdceb5277a24b1c7b4ed2eb34d9f64fa098a31298c90ca09c9fa"
+  }
+}

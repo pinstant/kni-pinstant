@@ -1,0 +1,50 @@
+--- a/src/broadcom/vulkan/v3dv_device.c
++++ b/src/broadcom/vulkan/v3dv_device.c
+@@ -136,7 +136,9 @@
+    .KHR_external_memory_capabilities    = true,
+    .KHR_external_semaphore_capabilities = true,
+    .KHR_get_physical_device_properties2 = true,
+-#ifdef V3DV_USE_WSI_PLATFORM
++#if defined(PINSTANT_NATIVE_V3D)
++   .KHR_surface                         = true,
++#elif defined(V3DV_USE_WSI_PLATFORM)
+    .KHR_get_surface_capabilities2       = true,
+    .KHR_surface                         = true,
+    .KHR_surface_maintenance1            = true,
+@@ -171,7 +173,8 @@
+ {
+ #if defined(PINSTANT_NATIVE_V3D)
+    (void)device;
+-   memset(ext, 0, sizeof(*ext)); /* Prototype: no Linux external handles/WSI. */
++   memset(ext, 0, sizeof(*ext));
++   ext->KHR_swapchain = true; /* Native fullscreen FIFO, no Linux WSI. */
+ #else
+ #ifdef V3DV_USE_WSI_PLATFORM
+    const struct v3dv_instance *v3dv_instance =
+--- a/src/broadcom/vulkan/v3dv_wsi.c
++++ b/src/broadcom/vulkan/v3dv_wsi.c
+@@ -23,6 +23,7 @@
+  * IN THE SOFTWARE.
+  */
+ 
++#if !defined(PINSTANT_NATIVE_V3D)
+ #include "v3dv_device.h"
+ #include "v3dv_entrypoints.h"
+ #include "vk_util.h"
+@@ -150,3 +151,5 @@
+                      &physical_device->vk.instance->alloc);
+ #endif
+ }
++
++#endif
+--- a/src/broadcom/vulkan/meson.build
++++ b/src/broadcom/vulkan/meson.build
+@@ -120,7 +120,7 @@
+ if get_option('pinstant-native-transport')
+   libv3dv_files += files('../pinstant/pinstant_v3d.c', '../pinstant/platform.c')
+   libv3dv_files += files('../pinstant/pinstant_vk_sync.c')
+-  libv3dv_files += files('v3dv_pinstant.c')
++  libv3dv_files += files('v3dv_pinstant.c', 'v3dv_pinstant_wsi.c')
+   pinstant_link_args += '-Wl,--undefined=pinstant_v3d_init'
+   pinstant_link_args += '-Wl,--undefined=pinstant_vk_sync_type_init'
+   pinstant_link_args += '-Wl,--undefined=pinstant_vk_sync_domain_init'

@@ -1,0 +1,112 @@
+--- a/meson.options
++++ b/meson.options
+@@ -1,3 +1,5 @@
++option('pinstant-native-transport', type: 'boolean', value: false, description: 'Experimental native V3D buffer transport; not a usable Vulkan ICD')
++
+ # Copyright © 2017-2019 Intel Corporation
+ # SPDX-License-Identifier: MIT
+ 
+--- a/src/broadcom/common/v3d_util.h
++++ b/src/broadcom/common/v3d_util.h
+@@ -28,6 +28,10 @@
+ #include "common/v3d_device_info.h"
+ #include "compiler/shader_enums.h"
+ #include "util/format/u_formats.h"
++
++#if defined(PINSTANT_NATIVE_V3D)
++#  include "pinstant/pinstant_v3d.h"
++#endif
+ 
+ #if USE_V3D_SIMULATOR
+ #  include "simulator/v3d_simulator.h"
+@@ -114,7 +118,10 @@
+ static inline int
+ v3d_ioctl(int fd, unsigned long request, void *arg)
+ {
+-#if USE_V3D_SIMULATOR
++#if defined(PINSTANT_NATIVE_V3D)
++        (void)fd;
++        return pinstant_v3d_ioctl(request, arg);
++#elif USE_V3D_SIMULATOR
+         return v3d_simulator_ioctl(fd, request, arg);
+ #else
+         return drmIoctl(fd, request, arg);
+--- a/meson.build
++++ b/meson.build
+@@ -17,6 +17,14 @@
+     'b_vscrt=mt',
+   ],
+ )
++
++if get_option('pinstant-native-transport')
++  if not get_option('pinstant-port')
++    error('Native transport requires pinstant-port')
++  endif
++  add_project_arguments('-DPINSTANT_NATIVE_V3D=1', language: ['c', 'cpp'])
++  add_project_arguments('-fno-exceptions', language: 'cpp')
++endif
+ 
+ project_version = meson.project_version()
+ 
+--- a/src/broadcom/vulkan/meson.build
++++ b/src/broadcom/vulkan/meson.build
+@@ -116,11 +116,18 @@
+ )
+ endforeach
+ 
++pinstant_link_args = []
++if get_option('pinstant-native-transport')
++  libv3dv_files += files('../pinstant/pinstant_v3d.c', '../pinstant/platform.c')
++  pinstant_link_args += '-Wl,--undefined=pinstant_v3d_init'
++endif
++
+ libvulkan_broadcom = shared_library(
+   'vulkan_broadcom',
+   [libv3dv_files, v3dv_entrypoints, v3dv_drirc, sha1_h],
+   include_directories : [
+     inc_include, inc_src, inc_broadcom, inc_util,
++    include_directories('../pinstant/sdk/include'),
+   ],
+   link_with : [
+     libbroadcom_cle,
+@@ -129,7 +136,7 @@
+   ],
+   dependencies : v3dv_deps,
+   c_args : v3dv_flags,
+-  link_args : [vulkan_icd_link_args, ld_args_build_id, ld_args_bsymbolic, ld_args_gc_sections],
++  link_args : [pinstant_link_args, vulkan_icd_link_args, ld_args_build_id, ld_args_bsymbolic, ld_args_gc_sections],
+   link_depends : vulkan_icd_link_depends,
+   gnu_symbol_visibility : 'hidden',
+   install : true,
+--- a/src/broadcom/vulkan/v3dv_bo.c
++++ b/src/broadcom/vulkan/v3dv_bo.c
+@@ -329,6 +329,11 @@
+       v3dv_bo_unmap(device, bo);
+    }
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++   bo->map = pinstant_v3d_map(bo->handle, size);
++   if (!bo->map)
++      return false;
++#else
+    struct drm_v3d_mmap_bo map;
+    memset(&map, 0, sizeof(map));
+    map.handle = bo->handle;
+@@ -345,6 +350,7 @@
+                 bo->handle, (long long)map.offset, (uint32_t)bo->size);
+       return false;
+    }
++#endif
+    VG(VALGRIND_MALLOCLIKE_BLOCK(bo->map, bo->size, 0, false));
+ 
+    bo->map_size = size;
+@@ -388,7 +394,9 @@
+ {
+    assert(bo && bo->map && bo->map_size > 0);
+ 
++#if !defined(PINSTANT_NATIVE_V3D)
+    munmap(bo->map, bo->map_size);
++#endif
+    VG(VALGRIND_FREELIKE_BLOCK(bo->map, 0));
+    bo->map = NULL;
+    bo->map_size = 0;

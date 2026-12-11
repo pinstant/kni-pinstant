@@ -1,0 +1,610 @@
+--- a/src/broadcom/vulkan/v3dv_device.h
++++ b/src/broadcom/vulkan/v3dv_device.h
+@@ -35,6 +35,10 @@
+ #include "vk_queue.h"
+ #include "vk_sync.h"
+ #include "vk_sync_timeline.h"
++#if defined(PINSTANT_NATIVE_V3D)
++struct pinstant_vk_sync_type;
++struct pinstant_vk_sync_domain;
++#endif
+ #include "common/v3d_device_info.h"
+ #include "wsi_common.h"
+ #include "util/sparse_array.h"
+@@ -77,6 +81,9 @@
+    uint8_t driver_uuid[VK_UUID_SIZE];
+ 
+    struct vk_sync_type drm_syncobj_type;
++#if defined(PINSTANT_NATIVE_V3D)
++   struct pinstant_vk_sync_type *native_sync_type;
++#endif
+    struct vk_sync_timeline_type sync_timeline_type;
+    const struct vk_sync_type *sync_types[3];
+ 
+@@ -206,6 +213,9 @@
+ 
+ struct v3dv_device {
+    struct vk_device vk;
++#if defined(PINSTANT_NATIVE_V3D)
++   struct pinstant_vk_sync_domain *native_sync_domain;
++#endif
+ 
+    struct v3dv_instance *instance;
+    struct v3dv_physical_device *pdevice;
+--- a/src/broadcom/vulkan/v3dv_device.c
++++ b/src/broadcom/vulkan/v3dv_device.c
+@@ -47,6 +47,10 @@
+ #include "vk_drm_syncobj.h"
+ #include "vk_util.h"
+ #include "git_sha1.h"
++#if defined(PINSTANT_NATIVE_V3D)
++#include "pinstant/pinstant_vk_sync.h"
++#include "pinstant/pinstant_build_id.h"
++#endif
+ 
+ #include "util/build_id.h"
+ #include "util/disk_cache.h"
+@@ -153,7 +157,9 @@
+    .EXT_acquire_xlib_display            = true,
+ #endif
+ #ifndef VK_USE_PLATFORM_WIN32_KHR
++#if !defined(PINSTANT_NATIVE_V3D)
+    .EXT_headless_surface                = true,
++#endif
+ #endif
+    .EXT_debug_report                    = true,
+    .EXT_debug_utils                     = true,
+@@ -163,6 +169,10 @@
+ get_device_extensions(const struct v3dv_physical_device *device,
+                       struct vk_device_extension_table *ext)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)device;
++   memset(ext, 0, sizeof(*ext)); /* Prototype: no Linux external handles/WSI. */
++#else
+ #ifdef V3DV_USE_WSI_PLATFORM
+    const struct v3dv_instance *v3dv_instance =
+       container_of(device->vk.instance, struct v3dv_instance, vk);
+@@ -302,6 +312,7 @@
+       ext->ANDROID_native_buffer = true;
+    }
+ #endif
++#endif
+ }
+ 
+ /* V3D_WEBGPU_OVERRIDE=1 advertises higher limits and features required by
+@@ -322,6 +333,12 @@
+ get_features(const struct v3dv_physical_device *physical_device,
+              struct vk_features *features)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)physical_device;
++   memset(features, 0, sizeof(*features));
++   features->robustBufferAccess = true;
++   features->independentBlend = true;
++#else
+    const bool webgpu = v3dv_webgpu_override_enabled();
+ 
+    *features = (struct vk_features) {
+@@ -643,6 +659,7 @@
+       /* VK_KHR_maintenance8 */
+       .maintenance8 = true,
+    };
++#endif
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -680,6 +697,10 @@
+ static void
+ v3dv_init_dri_options(struct v3dv_instance *instance)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   memset(&instance->drirc, 0, sizeof(instance->drirc));
++   instance->drirc.debug.force_vk_devicename = "";
++#else
+    v3dv_parse_dri_options(&instance->drirc,
+                           &(driConfigFileParseParams) {
+                              .driverName = "v3dv",
+@@ -688,6 +709,7 @@
+                              .engineName = instance->vk.app_info.engine_name,
+                              .engineVersion = instance->vk.app_info.engine_version,
+                           });
++#endif
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -711,8 +733,10 @@
+    struct vk_instance_dispatch_table dispatch_table;
+    vk_instance_dispatch_table_from_entrypoints(
+       &dispatch_table, &v3dv_instance_entrypoints, true);
++#if !defined(PINSTANT_NATIVE_V3D)
+    vk_instance_dispatch_table_from_entrypoints(
+       &dispatch_table, &wsi_instance_entrypoints, false);
++#endif
+ 
+    result = vk_instance_init(&instance->vk,
+                              &instance_extensions,
+@@ -819,6 +843,9 @@
+ #endif
+ 
+    vk_physical_device_finish(&device->vk);
++#if defined(PINSTANT_NATIVE_V3D)
++   free(device->native_sync_type);
++#endif
+    mtx_destroy(&device->mutex);
+ }
+ 
+@@ -850,6 +877,10 @@
+ static uint64_t
+ compute_heap_size(struct v3dv_instance *instance)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)instance;
++   return pinstant_v3d_heap_size();
++#else
+    /* The GPU has a 32-bit MMU and cannot address more than 4GB. */
+    ASSERTED const uint64_t MAX_HEAP_SIZE = 4ull * 1024ull * 1024ull * 1024ull;
+    uint64_t memory;
+@@ -867,6 +898,7 @@
+    assert(MAX_HEAP_SIZE >= memory);
+    return memory;
+ #endif
++#endif
+ }
+ 
+ /* VkPhysicalDeviceMemoryBudgetPropertiesEXT::heapUsage is the memory used by
+@@ -878,6 +910,9 @@
+ static uint64_t
+ compute_memory_budget(struct v3dv_physical_device *device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   return device->memory.memoryHeaps[0].size;
++#else
+    uint64_t heap_size = device->memory.memoryHeaps[0].size;
+    uint64_t heap_used = p_atomic_read(&process_heap_used);
+ 
+@@ -895,22 +930,46 @@
+    uint64_t heap_available = (uint64_t) v3d_simulator_get_mem_free();
+    return MIN2(heap_size, heap_used + heap_available);
+ #endif
++#endif
+ }
+ 
+ static bool
+ device_has_expected_features(struct v3dv_physical_device *device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)device;
++   return pinstant_v3d_ready();
++#else
+    return v3d_has_feature(device, DRM_V3D_PARAM_SUPPORTS_TFU) &&
+           v3d_has_feature(device, DRM_V3D_PARAM_SUPPORTS_CSD) &&
+           v3d_has_feature(device, DRM_V3D_PARAM_SUPPORTS_CACHE_FLUSH) &&
+           v3d_has_feature(device, DRM_V3D_PARAM_SUPPORTS_MULTISYNC_EXT) &&
+           v3d_has_feature(device, DRM_V3D_PARAM_SUPPORTS_CPU_QUEUE);
++#endif
+ }
+ 
+ 
+ static VkResult
+ init_uuids(struct v3dv_physical_device *device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   uint32_t id = v3dv_physical_device_device_id(device);
++   blake3_hasher ctx;
++   uint8_t hash[BLAKE3_KEY_LEN];
++   const char build[] = MESA_GIT_SHA1 ":" PINSTANT_NATIVE_BUILD_ID;
++   _mesa_blake3_init(&ctx);
++   _mesa_blake3_update(&ctx, build, sizeof(build));
++   _mesa_blake3_final(&ctx, hash);
++   memcpy(device->driver_build_sha1, hash, sizeof(device->driver_build_sha1));
++   memcpy(device->driver_uuid, hash, VK_UUID_SIZE);
++   _mesa_blake3_init(&ctx);
++   _mesa_blake3_update(&ctx, build, sizeof(build));
++   _mesa_blake3_update(&ctx, &id, sizeof(id));
++   _mesa_blake3_final(&ctx, hash);
++   memcpy(device->pipeline_cache_uuid, hash, VK_UUID_SIZE);
++   memcpy(device->device_uuid, hash, VK_UUID_SIZE);
++   return VK_SUCCESS;
++#else
+    const struct build_id_note *note =
+       build_id_find_nhdr_for_addr(init_uuids);
+    if (!note) {
+@@ -962,6 +1021,7 @@
+    memcpy(device->device_uuid, blake3, VK_UUID_SIZE);
+ 
+    return VK_SUCCESS;
++#endif
+ }
+ 
+ static void
+@@ -1514,6 +1574,13 @@
+ 
+ }
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++static struct pinstant_vk_sync_domain *native_sync_domain(struct vk_device *vk)
++{
++   return container_of(vk, struct v3dv_device, vk)->native_sync_domain;
++}
++#endif
++
+ static VkResult
+ create_physical_device(struct v3dv_instance *instance,
+                        int32_t primary_fd, int32_t render_fd,
+@@ -1531,8 +1598,10 @@
+    struct vk_physical_device_dispatch_table dispatch_table;
+    vk_physical_device_dispatch_table_from_entrypoints
+       (&dispatch_table, &v3dv_physical_device_entrypoints, true);
++#if !defined(PINSTANT_NATIVE_V3D)
+    vk_physical_device_dispatch_table_from_entrypoints(
+       &dispatch_table, &wsi_physical_device_entrypoints, false);
++#endif
+ 
+    result = vk_physical_device_init(&device->vk, &instance->vk, NULL, NULL,
+                                     NULL, &dispatch_table);
+@@ -1540,6 +1609,7 @@
+    if (result != VK_SUCCESS)
+       goto fail;
+ 
++#if !defined(PINSTANT_NATIVE_V3D)
+    struct stat primary_stat = {0}, render_stat = {0};
+    if (fstat(primary_fd, &primary_stat) != 0) {
+       result = vk_errorf(instance, VK_ERROR_INITIALIZATION_FAILED,
+@@ -1557,6 +1627,7 @@
+ 
+    device->has_render = true;
+    device->render_devid = render_stat.st_rdev;
++#endif
+ 
+ #if USE_V3D_SIMULATOR
+    device->sim_file = v3d_simulator_init(render_fd);
+@@ -1566,11 +1637,14 @@
+    device->render_fd = render_fd;
+    device->display_fd = display_fd;
+ 
++   /* Native device identity comes from the real SDK V3D registers. */
++#if !defined(PINSTANT_NATIVE_V3D)
+    drmVersionPtr version = drmGetVersion(render_fd);
+    if (version) {
+       device->is_shim = version->desc && strcmp(version->desc, "shim") == 0;
+       drmFreeVersion(version);
+    }
++#endif
+ 
+    if (!v3d_get_device_info(device->render_fd, &device->devinfo, &v3d_ioctl)) {
+       result = vk_errorf(instance, VK_ERROR_INITIALIZATION_FAILED,
+@@ -1639,6 +1713,14 @@
+ 
+    device->merge_jobs = !V3D_DBG(NO_MERGE_JOBS);
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++   device->native_sync_type = calloc(1, sizeof(*device->native_sync_type));
++   if (!device->native_sync_type) { result = VK_ERROR_OUT_OF_HOST_MEMORY; goto fail; }
++   pinstant_vk_sync_type_init(device->native_sync_type, native_sync_domain);
++   device->sync_types[0] = &device->native_sync_type->vk;
++   device->sync_types[1] = NULL;
++   device->sync_types[2] = NULL;
++#else
+    device->drm_syncobj_type = vk_drm_syncobj_get_type(device->render_fd);
+ 
+    /* We don't support timelines in the uAPI yet and we don't want it getting
+@@ -1653,11 +1735,17 @@
+    device->sync_types[0] = &device->drm_syncobj_type;
+    device->sync_types[1] = &device->sync_timeline_type.sync;
+    device->sync_types[2] = NULL;
++#endif
+    device->vk.supported_sync_types = device->sync_types;
+ 
+    get_device_extensions(device, &device->vk.supported_extensions);
+    get_features(device, &device->vk.supported_features);
+    get_device_properties(device, &device->vk.properties);
++#if defined(PINSTANT_NATIVE_V3D)
++   device->vk.properties.apiVersion = VK_API_VERSION_1_0;
++   snprintf(device->vk.properties.deviceName, VK_MAX_PHYSICAL_DEVICE_NAME_SIZE,
++            "Pinstant experimental V3D %u.%u", device->devinfo.ver / 10, device->devinfo.ver % 10);
++#endif
+ 
+    result = v3dv_wsi_init(device);
+    if (result != VK_SUCCESS) {
+@@ -1796,6 +1884,11 @@
+ static VkResult
+ enumerate_devices(struct vk_instance *vk_instance)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   struct v3dv_instance *instance = container_of(vk_instance, struct v3dv_instance, vk);
++   if (!pinstant_v3d_ready()) return VK_ERROR_INITIALIZATION_FAILED;
++   return create_physical_device(instance, -1, -1, -1);
++#else
+    struct v3dv_instance *instance =
+       container_of(vk_instance, struct v3dv_instance, vk);
+ 
+@@ -1860,6 +1953,7 @@
+    drmFreeDevices(devices, max_devices);
+ 
+    return result;
++#endif
+ }
+ 
+ uint32_t
+@@ -1885,10 +1979,16 @@
+ static const VkQueueFamilyProperties
+ v3dv_queue_family_properties = {
+    .queueFlags = VK_QUEUE_GRAPHICS_BIT |
++#if !defined(PINSTANT_NATIVE_V3D)
+                  VK_QUEUE_COMPUTE_BIT |
++#endif
+                  VK_QUEUE_TRANSFER_BIT,
+    .queueCount = V3DV_MAX_QUEUES,
++#if defined(PINSTANT_NATIVE_V3D)
++   .timestampValidBits = 0,
++#else
+    .timestampValidBits = 64,
++#endif
+    .minImageTransferGranularity = { 1, 1, 1 },
+ };
+ 
+@@ -2001,11 +2101,15 @@
+ static void
+ destroy_queue_syncs(struct v3dv_queue *queue)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)queue;
++#else
+    for (int i = 0; i < V3DV_QUEUE_COUNT; i++) {
+       if (queue->last_job_syncs.syncs[i]) {
+          drmSyncobjDestroy(queue->device->fd, queue->last_job_syncs.syncs[i]);
+       }
+    }
++#endif
+ }
+ 
+ static VkResult
+@@ -2032,6 +2136,7 @@
+ 
+    for (int i = 0; i < V3DV_QUEUE_COUNT; i++) {
+       queue->last_job_syncs.first[i] = true;
++#if !defined(PINSTANT_NATIVE_V3D)
+       int ret = drmSyncobjCreate(device->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
+                                  &queue->last_job_syncs.syncs[i]);
+       if (ret) {
+@@ -2039,6 +2144,7 @@
+                             "syncobj create failed: %m");
+          goto fail_last_job_syncs;
+       }
++#endif
+    }
+ 
+    return VK_SUCCESS;
+@@ -2082,6 +2188,11 @@
+ static VkResult
+ device_open_render_node(struct v3dv_device *device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   device->fd = -1;
++   util_sparse_array_init(&device->bo_map, sizeof(struct v3dv_bo), 512);
++   return VK_SUCCESS;
++#else
+    drmDevicePtr drm_device = NULL;
+ 
+    if (drmGetDeviceFromDevId(device->pdevice->render_devid, 0, &drm_device)) {
+@@ -2108,11 +2219,15 @@
+    util_sparse_array_init(&device->bo_map, sizeof(struct v3dv_bo), 512);
+ 
+    return VK_SUCCESS;
++#endif
+ }
+ 
+ static void
+ device_close_render_node(struct v3dv_device *device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   util_sparse_array_finish(&device->bo_map);
++#else
+    util_sparse_array_finish(&device->bo_map);
+ 
+ #if USE_V3D_SIMULATOR
+@@ -2120,11 +2235,15 @@
+ #endif
+ 
+    close(device->fd);
++#endif
+ }
+ 
+ static VkResult
+ v3dv_device_check_status(struct vk_device *vk_device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   return pinstant_vk_sync_domain_status(container_of(vk_device, struct v3dv_device, vk)->native_sync_domain);
++#else
+    struct v3dv_device *device = container_of(vk_device, struct v3dv_device, vk);
+ 
+    /* The device owns its fd, so any reset counted on it was caused by us. */
+@@ -2132,6 +2251,7 @@
+       return vk_device_set_lost(&device->vk, "GPU hang caused by this device");
+ 
+    return VK_SUCCESS;
++#endif
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -2167,8 +2287,10 @@
+    struct vk_device_dispatch_table dispatch_table;
+    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
+                                              &v3dv_device_entrypoints, true);
++#if !defined(PINSTANT_NATIVE_V3D)
+    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
+                                              &wsi_device_entrypoints, false);
++#endif
+    result = vk_device_init(&device->vk, &physical_device->vk,
+                            &dispatch_table, pCreateInfo, pAllocator);
+    if (result != VK_SUCCESS) {
+@@ -2189,9 +2311,20 @@
+       goto fail_open;
+ 
+    device->vk.command_buffer_ops = &v3dv_cmd_buffer_ops;
++#if defined(PINSTANT_NATIVE_V3D)
++   device->native_sync_domain = calloc(1, sizeof(*device->native_sync_domain));
++   if (!device->native_sync_domain ||
++       pinstant_vk_sync_domain_init(device->native_sync_domain, pinstant_v3d_threads())) {
++      result = VK_ERROR_INITIALIZATION_FAILED;
++      goto fail_open;
++   }
++#else
+    device->vk.copy_sync_payloads = vk_drm_syncobj_copy_payloads;
+-
++#endif
++
++#if !defined(PINSTANT_NATIVE_V3D)
+    vk_device_set_drm_fd(&device->vk, device->fd);
++#endif
+ 
+    /* Threaded submit requires an implementation of syncobj which is not
+     * available on the shim driver.
+@@ -2311,6 +2444,12 @@
+ fail_queues_alloc:
+    device_close_render_node(device);
+ fail_open:
++#if defined(PINSTANT_NATIVE_V3D)
++   if (device->native_sync_domain) {
++      pinstant_vk_sync_domain_finish(device->native_sync_domain);
++      free(device->native_sync_domain);
++   }
++#endif
+    cnd_destroy(&device->query_ended);
+    mtx_destroy(&device->events.lock);
+    mtx_destroy(&device->query_mutex);
+@@ -2364,6 +2503,10 @@
+    mtx_destroy(&device->queue_mutex);
+ 
+    vk_device_finish(&device->vk);
++#if defined(PINSTANT_NATIVE_V3D)
++   assert(pinstant_vk_sync_domain_finish(device->native_sync_domain) == 0);
++   free(device->native_sync_domain);
++#endif
+    vk_free2(&device->vk.alloc, pAllocator, device);
+ }
+ 
+@@ -2458,6 +2601,10 @@
+                  VkObjectType obj_type,
+                  uint64_t obj_handle)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)device;(void)pAllocator;(void)fd;(void)size;(void)obj_type;(void)obj_handle;
++   *bo=NULL;return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++#else
+    *bo = NULL;
+ 
+    off_t real_size = lseek(fd, 0, SEEK_END);
+@@ -2502,6 +2649,7 @@
+                                 obj_type, obj_handle,
+                                 0 /* heap_index */);
+    return VK_SUCCESS;
++#endif
+ }
+ 
+ static VkResult
+@@ -2510,6 +2658,10 @@
+                      struct v3dv_device_memory *mem,
+                      VkDeviceSize size)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)device;(void)pAllocator;(void)mem;(void)size;
++   return VK_ERROR_FEATURE_NOT_PRESENT;
++#else
+    /* In the simulator we can get away with a regular allocation since both
+     * allocation and rendering happen in the same DRM render node. On actual
+     * hardware we need to allocate our winsys BOs on the vc4 display device
+@@ -2558,6 +2710,7 @@
+ 
+ fail_create:
+    return VK_ERROR_OUT_OF_DEVICE_MEMORY;
++#endif
+ #endif
+ }
+ 
+@@ -3405,6 +3558,10 @@
+                     const VkMemoryGetFdInfoKHR *pGetFdInfo,
+                     int *pFd)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)_device;(void)pGetFdInfo;(void)pFd;
++   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++#else
+    V3DV_FROM_HANDLE(v3dv_device, device, _device);
+    V3DV_FROM_HANDLE(v3dv_device_memory, mem, pGetFdInfo->memory);
+ 
+@@ -3421,6 +3578,7 @@
+    *pFd = fd;
+ 
+    return VK_SUCCESS;
++#endif
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+--- a/src/broadcom/vulkan/v3dv_wsi.c
++++ b/src/broadcom/vulkan/v3dv_wsi.c
+@@ -74,12 +74,17 @@
+     VkSurfaceKHR                                surface,
+     VkSurfaceCapabilitiesKHR*                   pSurfaceCapabilities)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)physicalDevice;(void)surface;(void)pSurfaceCapabilities;
++   return VK_ERROR_EXTENSION_NOT_PRESENT;
++#else
+    VkResult result;
+    result = wsi_GetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice,
+                                                         surface,
+                                                         pSurfaceCapabilities);
+    filter_surface_capabilities(surface, pSurfaceCapabilities);
+    return result;
++#endif
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -88,6 +93,10 @@
+     const VkPhysicalDeviceSurfaceInfo2KHR*      pSurfaceInfo,
+     VkSurfaceCapabilities2KHR*                  pSurfaceCapabilities)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   (void)physicalDevice;(void)pSurfaceInfo;(void)pSurfaceCapabilities;
++   return VK_ERROR_EXTENSION_NOT_PRESENT;
++#else
+    VkResult result;
+    result = wsi_GetPhysicalDeviceSurfaceCapabilities2KHR(physicalDevice,
+                                                          pSurfaceInfo,
+@@ -95,11 +104,16 @@
+    filter_surface_capabilities(pSurfaceInfo->surface,
+                                &pSurfaceCapabilities->surfaceCapabilities);
+    return result;
++#endif
+ }
+ 
+ VkResult
+ v3dv_wsi_init(struct v3dv_physical_device *physical_device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   physical_device->vk.wsi_device = NULL;
++   return VK_SUCCESS;
++#else
+    VkResult result;
+    const struct v3dv_instance *v3dv_instance =
+       container_of(physical_device->vk.instance, struct v3dv_instance, vk);
+@@ -122,12 +136,17 @@
+    physical_device->vk.wsi_device = &physical_device->wsi_device;
+ 
+    return VK_SUCCESS;
++#endif
+ }
+ 
+ void
+ v3dv_wsi_finish(struct v3dv_physical_device *physical_device)
+ {
++#if defined(PINSTANT_NATIVE_V3D)
++   physical_device->vk.wsi_device = NULL;
++#else
+    physical_device->vk.wsi_device = NULL;
+    wsi_device_finish(&physical_device->wsi_device,
+                      &physical_device->vk.instance->alloc);
++#endif
+ }

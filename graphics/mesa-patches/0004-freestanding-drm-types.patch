@@ -1,0 +1,15 @@
+--- a/include/drm-uapi/drm.h
++++ b/include/drm-uapi/drm.h
+@@ -35,7 +35,11 @@
+ #ifndef _DRM_H_
+ #define _DRM_H_
+ 
+-#if   defined(__linux__)
++#if defined(PINSTANT_NATIVE_FREESTANDING)
++
++#include "pinstant_drm_types.h"
++
++#elif defined(__linux__)
+ 
+ #include <linux/types.h>
+ #include <asm/ioctl.h>

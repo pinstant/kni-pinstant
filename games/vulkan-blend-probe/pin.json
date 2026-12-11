@@ -1,0 +1,5 @@
+{
+ "sdk_min":"1.0.0-rc16",
+ "manifest":{"id":"org.pinstant.vulkan-blend-probe","title":"Vulkan Blend Diagnostic","version":3,"version_name":"0.2.1-rc16","creator":{"id":"pinstant","name":"Pinstant"},"type":"game","category":"Simulation","description":"Private independent MRT blend, write-mask and fenced readback diagnostic, plus a chained binner list. No game data.","license":"MIT","suspend":"none","age_rating":{"system":"PEGI","value":3},"media":{"icon":"media/icon.png","hero":"media/hero.png","logo":"media/logo.png","card":"media/card.png","cover":"media/cover.png"}},
+ "build":{"sources":["src/*.c"],"include":["src"],"libs":["pinvulkan"],"cflags":["-Wall","-Wextra","-Wno-misleading-indentation","-Wno-missing-braces"],"stack_size":1048576,"licenses":["LICENSE"]}
+}

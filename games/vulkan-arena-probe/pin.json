@@ -1,0 +1,53 @@
+{
+ "sdk_min": "1.0.0-rc12",
+ "manifest": {
+  "id": "org.pinstant.vulkan-arena-probe",
+  "title": "Vulkan Pool Arena Diagnostic",
+  "version": 1,
+  "version_name": "0.1.0",
+  "creator": {
+   "id": "pinstant",
+   "name": "Pinstant"
+  },
+  "type": "game",
+  "category": "Simulation",
+  "description": "Private diagnostic: fills the first GPU pool arena, then renders, reads back and scans out from the second. No game data.",
+  "license": "MIT",
+  "suspend": "none",
+  "age_rating": {
+   "system": "PEGI",
+   "value": 3
+  },
+  "media": {
+   "icon": "media/icon.png",
+   "hero": "media/hero.png",
+   "logo": "media/logo.png",
+   "card": "media/card.png",
+   "cover": "media/cover.png"
+  }
+ },
+ "build": {
+  "sources": [
+   "src/*.c",
+   "../vulkan-blend-probe/src/probe.c",
+   "../vulkan-blend-probe/src/blend_vk.c"
+  ],
+  "include": [
+   "src",
+   "../vulkan-blend-probe/src"
+  ],
+  "libs": [
+   "pinvulkan"
+  ],
+  "cflags": [
+   "-Wall",
+   "-Wextra",
+   "-Wno-misleading-indentation",
+   "-Wno-missing-braces"
+  ],
+  "stack_size": 1048576,
+  "licenses": [
+   "LICENSE"
+  ]
+ }
+}

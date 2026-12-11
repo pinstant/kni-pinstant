@@ -1,0 +1,19 @@
+{
+  "sdk_min": "1.0.0-rc12",
+  "manifest": {
+    "id": "org.pinstant.engine.vkquake",
+    "title": "vkQuake",
+    "version": 27,
+    "version_name": "0.1.0-native",
+    "creator": {"id": "pinstant", "name": "Pinstant / vkQuake contributors"},
+    "type": "engine",
+    "category": "Engines",
+    "provides": [{"format": "quake-pak", "name": "Quake", "kind": "runtime", "extensions": [".pak"], "format_api": 1}],
+    "description": "Experimental native Vulkan Quake engine for Pinstant. Runs separately installed Quake data. Initial port targets offline single-player; no game data is included. Private testing build; gameplay acceptance is pending.",
+    "license": "GPL-2.0-or-later",
+    "suspend": "none",
+    "age_rating": {"system": "PEGI", "value": 16},
+    "media": {"icon": "media/icon.png", "hero": "media/hero.png", "logo": "media/logo.png", "card": "media/card.png", "cover": "media/cover.png"}
+  },
+  "build": {"sources": [], "libs": ["pinvulkan", "pinthread"], "stack_size": 2097152, "licenses": ["vkquake-GPL2.txt", "SDL2-zlib.txt", "NOTICE"]}
+}

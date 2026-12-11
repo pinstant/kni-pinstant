@@ -1,0 +1,19 @@
+vkQuake native engine port
+
+vkQuake is pinned, unmodified, at c7ed7272dd230175383b8870f9a6ef856febd903.
+Engine source and the Pinstant adapters are GPL-2.0-or-later. Upstream
+copyright and license notices are retained in the pinned source. Native
+adaptations are applied to an isolated build copy by build_vkquake_engine.py.
+
+The adapter consumes unmodified SDL2 headers (zlib license); SDL is not linked.
+Mesa/Khronos notices are included by the pinvulkan SDK packaging integration.
+No Quake game data is included in this engine package.
+
+This private build uses the renderer probe's original placeholder media.
+It has not passed complete-engine gameplay or publication acceptance yet.
+
+Source checkout: ports/vkquake, tools/build_vkquake_engine.py,
+tools/vkquake_assets.py, graphics/mesa-native, graphics/mesa-patches,
+vendor/vkquake, vendor/sdl2, vendor/mesa and the pinned pinstant-sdk submodule.
+Repository: <forgejo>/madninjaskillz/kni-pinstant
+Upstream: https://github.com/Novum/vkQuake

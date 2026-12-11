@@ -1,0 +1,10 @@
+build/
+dist/
+**/bin/
+**/obj/
+__pycache__/
+*.log
+*.o
+*.a
+*.elf
+*.tar.zst

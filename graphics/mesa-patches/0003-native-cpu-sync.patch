@@ -1,0 +1,13 @@
+--- a/src/broadcom/vulkan/meson.build
++++ b/src/broadcom/vulkan/meson.build
+@@ -119,7 +119,10 @@
+ pinstant_link_args = []
+ if get_option('pinstant-native-transport')
+   libv3dv_files += files('../pinstant/pinstant_v3d.c', '../pinstant/platform.c')
++  libv3dv_files += files('../pinstant/pinstant_vk_sync.c')
+   pinstant_link_args += '-Wl,--undefined=pinstant_v3d_init'
++  pinstant_link_args += '-Wl,--undefined=pinstant_vk_sync_type_init'
++  pinstant_link_args += '-Wl,--undefined=pinstant_vk_sync_domain_init'
+ endif
+ 
+ libvulkan_broadcom = shared_library(

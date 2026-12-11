@@ -1,0 +1,18 @@
+[submodule "vendor/bflat"]
+	path = vendor/bflat
+	url = https://github.com/bflattened/bflat.git
+[submodule "vendor/dotnet-runtime"]
+	path = vendor/dotnet-runtime
+	url = https://github.com/dotnet/runtime.git
+[submodule "vendor/mesa"]
+	path = vendor/mesa
+	url = https://github.com/chaotic-cx/mesa-mirror.git
+[submodule "vendor/arfminesweeper"]
+	path = vendor/arfminesweeper
+	url = https://github.com/arf20/arfminesweeper.git
+[submodule "vendor/vkquake"]
+	path = vendor/vkquake
+	url = https://github.com/Novum/vkQuake.git
+[submodule "vendor/sdl2"]
+	path = vendor/sdl2
+	url = https://github.com/libsdl-org/SDL.git

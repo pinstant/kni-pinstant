@@ -1,0 +1,65 @@
+--- a/src/broadcom/vulkan/v3dv_cmd_buffer.h
++++ b/src/broadcom/vulkan/v3dv_cmd_buffer.h
+@@ -282,6 +282,10 @@
+    /* Job specs for CSD jobs */
+    struct {
+       struct v3dv_bo *shared_memory;
++#if defined(PINSTANT_NATIVE_V3D)
++      uint32_t native_shared_size;
++      uint32_t *native_shared_uniform;
++#endif
+       uint32_t wg_count[3];
+       uint32_t wg_base[3];
+       struct drm_v3d_submit_csd submit;
+--- a/src/broadcom/vulkan/v3dv_cmd_buffer.c
++++ b/src/broadcom/vulkan/v3dv_cmd_buffer.c
+@@ -4437,6 +4437,9 @@
+    if (device->devinfo.ver < 71)
+       submit->cfg[5] |= V3D_CSD_CFG5_PROPAGATE_NANS;
+ 
++#if defined(PINSTANT_NATIVE_V3D)
++   job->csd.native_shared_size = cpd->shared_size;
++#endif
+    if (cs_variant->prog_data.cs->shared_size > 0) {
+       job->csd.shared_memory =
+          v3dv_bo_alloc(cmd_buffer->device,
+--- a/src/broadcom/vulkan/v3dv_uniforms.c
++++ b/src/broadcom/vulkan/v3dv_uniforms.c
+@@ -658,6 +658,9 @@
+       case QUNIFORM_SHARED_OFFSET:
+          assert(job->type == V3DV_JOB_TYPE_GPU_CSD);
+          assert(job->csd.shared_memory);
++#if defined(PINSTANT_NATIVE_V3D)
++         job->csd.native_shared_uniform = (uint32_t *)uniforms;
++#endif
+          cl_aligned_u32(&uniforms, job->csd.shared_memory->offset);
+          break;
+ 
+--- a/src/broadcom/vulkan/v3dv_queue.c
++++ b/src/broadcom/vulkan/v3dv_queue.c
+@@ -1071,6 +1071,12 @@
+       list_for_each_entry(struct v3dv_job, job, &cmd->jobs, list_link) {
+          if (job->suspending || job->resuming || job->perf) {
+             result = VK_ERROR_FEATURE_NOT_PRESENT; goto done;
++         }
++         if (job->type == V3DV_JOB_TYPE_CPU_CSD_INDIRECT) {
++            job_add_device_address_bos(job->cpu.csd_indirect.csd_job, queue);
++            result = pinstant_vk_dispatch_indirect(queue, job);
++            if (result) goto done;
++            continue;
+          }
+          int64_t fence = PIN_E_NOTSUP;
+          uint32_t *handles = NULL;
+--- a/src/broadcom/vulkan/v3dv_device.h
++++ b/src/broadcom/vulkan/v3dv_device.h
+@@ -41,6 +41,10 @@
+ #endif
+ #include "common/v3d_device_info.h"
+ #include "wsi_common.h"
++#if defined(PINSTANT_NATIVE_V3D)
++struct v3dv_queue;
++VkResult pinstant_vk_dispatch_indirect(struct v3dv_queue *, struct v3dv_job *);
++#endif
+ #include "util/sparse_array.h"
+ #include "v3dv_drirc.h"
+ 

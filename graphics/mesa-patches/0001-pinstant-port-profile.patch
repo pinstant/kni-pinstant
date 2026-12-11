@@ -1,0 +1,20 @@
+--- a/meson.options
++++ b/meson.options
+@@ -936,3 +936,6 @@
+   value : true,
+   description : 'Build panfrost Rust components.'
+ )
++
++# Experimental native-port preparation; not a complete platform backend.
++option('pinstant-port', type: 'boolean', value: false, description: 'Omit Linux display WSI while preparing the Pinstant native port')
+--- a/meson.build
++++ b/meson.build
+@@ -508,7 +508,7 @@
+ with_platform_haiku = _platforms.contains('haiku')
+ with_platform_windows = _platforms.contains('windows')
+ with_platform_macos = _platforms.contains('macos')
+-with_platform_display = system_has_kms_drm and not cc.has_define('__ANDROID__')
++with_platform_display = system_has_kms_drm and not cc.has_define('__ANDROID__') and not get_option('pinstant-port')
+ 
+ with_gfxstream_emulated_android = with_gfxstream_vk and with_platform_android and host_machine.system() == 'linux'
+ if with_gfxstream_emulated_android
